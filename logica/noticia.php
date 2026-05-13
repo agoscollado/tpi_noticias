@@ -41,7 +41,11 @@
                     die("Ya existe una noticia publicada con ese titulo");
                 }
                 
-                if($this->id_autor != 1){
+                require_once __DIR__ . "/usuario.php";
+
+                $usuario = Usuario::obtenerPorId($this->id_autor);
+                
+                if(!$usuario->esEditor()){
                     die("Solo un editor puede crear noticias");
                 }
 
@@ -59,75 +63,221 @@
 
             $stmt->execute();
             $this->id = $conn->insert_id;
+            // Guardar historial de creacion
+
+            $this->guardarHistorial(
+                "CREACION",
+                null,
+                $this->estado
+            );
             return true;
 
             }
 
-            public function editar($titulo, $descripcion){ //bloquear edicion si esta publicada o expirada
+            public function editar($titulo, $descripcion){
+                // no permitir editar publicadas o expiradas
 
-            if($this->estado == self::PUBLICADA || $this->estado == self::EXPIRADA){
-                die("No editable");
-            }
+                if(
+                    $this->estado == self::PUBLICADA ||
+                    $this->estado == self::EXPIRADA
+                ){
+                    die("No editable");
+                }
 
-            $this->titulo = $titulo;
-            $this->descripcion = $descripcion;
-
-            }
-
-            public function guardarHistorial($anterior, $nuevo){
                 require_once __DIR__ . "/../config/database.php";
                 $conn = Database::conectar();
 
+                // estado nuevo
+                $nuevoEstado = $this->estado;
+                // si estaba en corrección vuelve a borrador
+
+                if($this->estado == self::CORRECCION){
+                    $nuevoEstado = self::BORRADOR;
+                }
                 $stmt = $conn->prepare("
-                    INSERT INTO historial
-                    (id_usuario, id_noticia, estado_anterior, estado_nuevo, fecha)
-                    VALUES (?, ?, ?, ?, ?)
+                    UPDATE noticias
+                    SET titulo = ?, descripcion = ?, estado = ?
+                    WHERE id = ?
                 ");
-
-                $fecha = date("Y-m-d H:i:s");
-
                 $stmt->bind_param(
-                    "iisss",
-                    $this->id_autor,
-                    $this->id,
-                    $anterior,
-                    $nuevo,
-                    $fecha
+                    "sssi",
+                    $titulo,
+                    $descripcion,
+                    $nuevoEstado,
+                    $this->id
                 );
 
                 $stmt->execute();
-            }
-            public function cambiarEstado($nuevoEstado){
-                    if($this->estado == self::PUBLICADA){
-                    die("No puede modificarse");
-                    }
-
-                    $estadoAnterior = $this->estado;
-                    $this->estado = $nuevoEstado;
-
-                    // Si el nuevo estado es PUBLICADA, se establece la fecha de publicación
-                    if($nuevoEstado == self::PUBLICADA){
-                        $this->fecha_publicacion = date("Y-m-d H:i:s");
-                    }
-
-                    require_once __DIR__ . "/../config/database.php";
-                    $conn = Database::conectar();
-                    $stmt = $conn->prepare("
-                        UPDATE noticias
-                        SET estado = ?
-                        WHERE id = ?
-                    ");
-
-                    $stmt->bind_param("si", $this->estado, $this->id);
-
-                    $stmt->execute();
-
-                    $this->guardarHistorial($estadoAnterior, $nuevoEstado);
+                // guardar historial si cambió el estado
+                if($this->estado != $nuevoEstado){
+                    $this->guardarHistorial(
+                        "EDICION",
+                        $this->estado,
+                        $nuevoEstado
+                    );
                 }
 
+                // actualizar objeto
+                $this->titulo = $titulo;
+                $this->descripcion = $descripcion;
+                $this->estado = $nuevoEstado;
+            }
+
+            public function guardarHistorial($accion, $anterior, $nuevo){
+            session_start();
+            require_once __DIR__ . "/../config/database.php";
+
+            $conn = Database::conectar();
+            $stmt = $conn->prepare("
+                INSERT INTO historial
+                (id_usuario, id_noticia, estado_anterior, estado_nuevo,accion, fecha)
+                VALUES (?, ?, ?, ?, ?, ?)
+            ");
+
+            $fecha = date("Y-m-d H:i:s");
+            $idUsuario = $_SESSION["usuario"]["id"];
+            $stmt->bind_param(
+                "iissss",
+                $idUsuario,
+                $this->id,
+                $anterior,
+                $nuevo,
+                $accion,
+                $fecha
+            );
+
+            $stmt->execute();
+        }
+            public function cambiarEstado($nuevoEstado){
+            if($this->estado == self::EXPIRADA){
+                die("La noticia está expirada");
+            }
+
+            // Solo permitir PUBLICADA -> EXPIRADA
+
+            if(
+                $this->estado == self::PUBLICADA &&
+                $nuevoEstado != self::EXPIRADA
+            ){
+                die("No puede modificarse");
+            }
+
+            $permitido = false;
+
+            switch($this->estado){
+                case self::BORRADOR:
+                    if(
+                        $nuevoEstado == self::VALIDACION ||
+                        $nuevoEstado == self::ANULADA
+                    ){
+                        $permitido = true;
+                    }
+                break;
+
+                case self::VALIDACION:
+
+                    if(
+                        $nuevoEstado == self::PUBLICADA ||
+                        $nuevoEstado == self::CORRECCION
+                    ){
+                        $permitido = true;
+                    }
+                break;
+
+                case self::CORRECCION:
+                    if(
+                        $nuevoEstado == self::BORRADOR ||
+                        $nuevoEstado == self::VALIDACION
+                    ){
+                        $permitido = true;
+                    }
+                break;
+
+                case self::PUBLICADA:
+                    if($nuevoEstado == self::EXPIRADA){
+                        $permitido = true;
+                    }
+                break;
+            }
+
+            if(!$permitido){
+                die("Cambio de estado inválido");
+            }
+
+            $estadoAnterior = $this->estado;
+            $this->estado = $nuevoEstado;
+
+            // Fecha publicación
+
+            if($nuevoEstado == self::PUBLICADA){
+
+            // Validar titulo antes de publicar
+            if(
+                strlen($this->titulo) < 10 ||
+                strlen($this->titulo) > 100
+            ){
+                die("Titulo invalido para publicar");
+            }
+
+            // Validar descripcion antes de publicar
+            if(strlen($this->descripcion) < 50){
+                die("Descripcion invalida para publicar");
+            }
+
+            // Asignar fecha de publicacion
+            $this->fecha_publicacion = date("Y-m-d H:i:s");
+        }
+
+            require_once __DIR__ . "/../config/database.php";
+            $conn = Database::conectar();
+            $stmt = $conn->prepare("
+                UPDATE noticias
+                SET estado = ?, fecha_publicacion = ?
+                WHERE id = ?
+            ");
+
+            $stmt->bind_param(
+                "ssi",
+                $this->estado,
+                $this->fecha_publicacion,
+                $this->id
+            );
+
+            $stmt->execute();
+            $this->guardarHistorial(
+                "CAMBIO_ESTADO",
+                $estadoAnterior,
+                $nuevoEstado
+            );
+        }
                 public static function listar(){
                     require_once __DIR__ . "/../config/database.php";
                     $conn = Database::conectar();
+
+                    // expirar noticias automaticamente
+                    require_once __DIR__ . "/parametro.php";
+                    $parametros = Parametro::obtener();
+                    $diasExpiracion = $parametros["dias_expiracion"];
+
+                    $stmtExpirar = $conn->prepare("
+                        UPDATE noticias
+                        SET estado = ?
+                        WHERE estado = ?
+                        AND fecha_publicacion <= DATE_SUB(NOW(), INTERVAL ? DAY)
+                    ");
+
+                    $estadoExpirada = self::EXPIRADA;
+                    $estadoPublicada = self::PUBLICADA;
+
+                    $stmtExpirar->bind_param(
+                        "ssi",
+                        $estadoExpirada,
+                        $estadoPublicada,
+                        $diasExpiracion
+                    );
+
+                    $stmtExpirar->execute();
+
                     $sql = "SELECT * FROM noticias";
                     $resultado = $conn->query($sql);
                     
@@ -137,7 +287,6 @@
                 public static function obtenerPorId($id){
                     require_once __DIR__ . "/../config/database.php";
                     $conn = Database::conectar();
-
                     $stmt = $conn->prepare("
                         SELECT * FROM noticias
                         WHERE id = ?

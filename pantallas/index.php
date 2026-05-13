@@ -1,5 +1,11 @@
 <?php
 
+    session_start();
+    if(!isset($_SESSION["usuario"])){
+        header("Location: login.php");
+        exit;
+    }
+
     require_once "../logica/noticia.php";
     $noticias = noticia::listar();
 
@@ -33,15 +39,15 @@
                 Historial
             </a>
             |
-            <a href="../actions/cambiar_estado.php?id=<?= $fila["id"] ?>&estado=LISTA_VALIDACION">
+            <a href="../acciones/cambiar_estado.php?id=<?= $fila["id"] ?>&estado=LISTA_VALIDACION">
                 Validar
             </a>
             |
-            <a href="../actions/cambiar_estado.php?id=<?= $fila["id"] ?>&estado=PUBLICADA">
+            <a href="../acciones/cambiar_estado.php?id=<?= $fila["id"] ?>&estado=PUBLICADA">
                 Publicar
             </a>
             |
-            <a href="../actions/cambiar_estado.php?id=<?= $fila["id"] ?>&estado=ANULADA">
+            <a href="../acciones/cambiar_estado.php?id=<?= $fila["id"] ?>&estado=ANULADA">
                 Anular
             </a>
         </td>

@@ -1,6 +1,11 @@
 <?php
 
     session_start();
+    if(!isset($_SESSION["usuario"])){
+        header("Location: login.php");
+        exit;
+    }
+    
     require_once "../logica/noticia.php";
 
     $id = $_GET["id"];
@@ -8,7 +13,10 @@
 
     if(
         $estado == noticia::PUBLICADA &&
-        $_SESSION["usuario"]["rol"] != "VALIDADOR"
+        !in_array(
+            "Validador",
+            $_SESSION["usuario"]["roles"]
+        )
     ){
         die("Solo un validador puede publicar");
     }
@@ -18,4 +26,4 @@
 
     header("Location: ../pantallas/index.php");
 
-?>
+exit;

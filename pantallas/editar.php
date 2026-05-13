@@ -1,5 +1,21 @@
 <?php
 
+    session_start();
+    if(
+        !isset($_SESSION["usuario"])
+    ){
+        die("Debe iniciar sesión");
+    }
+
+    if(
+        !in_array(
+            "Editor",
+            $_SESSION["usuario"]["roles"]
+        )
+    ){
+        die("Solo un editor puede editar noticias");
+    }
+
     require_once "../logica/noticia.php";
 
     $id = $_GET["id"];

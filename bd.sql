@@ -5,7 +5,10 @@ USE noticias_tp;
 CREATE TABLE usuarios (
     id INT AUTO_INCREMENT PRIMARY KEY,
     nombre VARCHAR(100),
-    email VARCHAR(100)
+    email VARCHAR(100),
+    password VARCHAR(255) NOT NULL,
+    es_editor TINYINT(1) DEFAULT 0,
+    es_validador TINYINT(1) DEFAULT 0
 );
 
 --ROLES
@@ -39,13 +42,21 @@ CREATE TABLE historial (
     id_noticia INT,
     estado_anterior VARCHAR(50),
     estado_nuevo VARCHAR(50),
-    fecha DATETIME
+    accion VARCHAR(50),
+    fecha DATETIME NOT NULL
 );
 
-INSERT INTO usuarios(nombre,email)
+--PARAMETROS
+CREATE TABLE parametros (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    dias_expiracion INT NOT NULL,
+    max_imagen_mb INT NOT NULL
+);
+
+INSERT INTO usuarios(nombre,email, password)
 VALUES
-    ('Ana','ana@gmail.com'),
-    ('Carlos','carlos@gmail.com');
+    ('Ana','ana@gmail.com', '1234'),
+    ('Carlos','carlos@gmail.com', '5678');
 
 INSERT INTO roles(nombre)
 VALUES
@@ -56,4 +67,10 @@ INSERT INTO usuario_roles(id_usuario,id_rol)
 VALUES
     (1,1),
     (2,2);
+
+INSERT INTO parametros (dias_expiracion, max_imagen_mb)
+VALUES (7, 2);
+
+ALTER TABLE noticias
+ADD imagen VARCHAR(255) NULL;
 

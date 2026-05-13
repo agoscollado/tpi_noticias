@@ -1,9 +1,21 @@
 <?php
 
     session_start();
-    if($_SESSION["usuario"]["rol"] != "EDITOR"){
+    if(
+        !isset($_SESSION["usuario"])
+    ){
+        die("Debe iniciar sesión");
+    }
+
+    if(
+        !in_array(
+            "Editor",
+            $_SESSION["usuario"]["roles"]
+        )
+    ){
         die("Solo un editor puede crear noticias");
     }
+    
     require_once "../logica/noticia.php";
 
     if($_SERVER["REQUEST_METHOD"] == "POST"){
