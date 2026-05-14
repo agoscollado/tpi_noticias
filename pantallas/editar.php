@@ -22,6 +22,10 @@
 
     $noticia = noticia::obtenerPorId($id);
 
+    if(!$noticia){
+        die("Noticia inexistente");
+    }
+
     if(
     $noticia->estado == noticia::PUBLICADA ||
     $noticia->estado == noticia::EXPIRADA ||

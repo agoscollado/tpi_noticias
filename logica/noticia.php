@@ -1,5 +1,4 @@
 <?php
-
     class noticia{
             public $id;
             public $titulo;
@@ -67,7 +66,7 @@
 
             $this->guardarHistorial(
                 "CREACION",
-                null,
+                "",
                 $this->estado
             );
             return true;
@@ -79,13 +78,51 @@
 
                 if(
                     $this->estado == self::PUBLICADA ||
-                    $this->estado == self::EXPIRADA
+                    $this->estado == self::EXPIRADA ||
+                    $this->estado == self::ANULADA
                 ){
                     die("No editable");
                 }
 
+                 // Validar titulo
+                if(
+                    strlen($titulo) < 10 ||
+                    strlen($titulo) > 100
+                ){
+                    die("El titulo debe tener entre 10 y 100 caracteres");
+                }
+
+                // Validar descripcion
+                if(strlen($descripcion) < 50){
+                    die("La descripcion debe tener al menos 50 caracteres");
+                }
+
                 require_once __DIR__ . "/../config/database.php";
                 $conn = Database::conectar();
+
+                // Validar titulo duplicado publicado
+                $sql = "
+                    SELECT id
+                    FROM noticias
+                    WHERE titulo = ?
+                    AND estado = 'PUBLICADA'
+                    AND id != ?
+                ";
+
+                $stmtValidar = $conn->prepare($sql);
+
+                $stmtValidar->bind_param(
+                    "si",
+                    $titulo,
+                    $this->id
+                );
+
+                $stmtValidar->execute();
+                $resultado = $stmtValidar->get_result();
+
+                if($resultado->num_rows > 0){
+                    die("Ya existe una noticia publicada con ese titulo");
+                }
 
                 // estado nuevo
                 $nuevoEstado = $this->estado;
@@ -124,7 +161,9 @@
             }
 
             public function guardarHistorial($accion, $anterior, $nuevo){
-            session_start();
+            if(session_status() == PHP_SESSION_NONE){
+                session_start();
+            }
             require_once __DIR__ . "/../config/database.php";
 
             $conn = Database::conectar();
@@ -135,7 +174,11 @@
             ");
 
             $fecha = date("Y-m-d H:i:s");
-            $idUsuario = $_SESSION["usuario"]["id"];
+            $idUsuario = null;
+            if(isset($_SESSION["usuario"])){
+                $idUsuario = $_SESSION["usuario"]["id"];
+            }
+
             $stmt->bind_param(
                 "iissss",
                 $idUsuario,
@@ -207,7 +250,8 @@
             $estadoAnterior = $this->estado;
             $this->estado = $nuevoEstado;
 
-            // Fecha publicación
+            require_once __DIR__ . "/../config/database.php";
+            $conn = Database::conectar();
 
             if($nuevoEstado == self::PUBLICADA){
 
@@ -223,13 +267,36 @@
             if(strlen($this->descripcion) < 50){
                 die("Descripcion invalida para publicar");
             }
+            
+            // Validar titulo duplicado publicado
+            $sql = "
+                SELECT id
+                FROM noticias
+                WHERE titulo = ?
+                AND estado = 'PUBLICADA'
+                AND id != ?
+            ";
+
+            $stmtValidar = $conn->prepare($sql);
+
+            $stmtValidar->bind_param(
+                "si",
+                $this->titulo,
+                $this->id
+            );
+
+            $stmtValidar->execute();
+
+            $resultado = $stmtValidar->get_result();
+
+            if($resultado->num_rows > 0){
+                die("Ya existe una noticia publicada con ese titulo");
+            }
 
             // Asignar fecha de publicacion
             $this->fecha_publicacion = date("Y-m-d H:i:s");
         }
 
-            require_once __DIR__ . "/../config/database.php";
-            $conn = Database::conectar();
             $stmt = $conn->prepare("
                 UPDATE noticias
                 SET estado = ?, fecha_publicacion = ?
@@ -259,24 +326,52 @@
                     $parametros = Parametro::obtener();
                     $diasExpiracion = $parametros["dias_expiracion"];
 
-                    $stmtExpirar = $conn->prepare("
-                        UPDATE noticias
-                        SET estado = ?
+                    // buscar noticias a expirar
+                    $stmtBuscar = $conn->prepare("
+                        SELECT *
+                        FROM noticias
                         WHERE estado = ?
                         AND fecha_publicacion <= DATE_SUB(NOW(), INTERVAL ? DAY)
                     ");
 
-                    $estadoExpirada = self::EXPIRADA;
                     $estadoPublicada = self::PUBLICADA;
 
-                    $stmtExpirar->bind_param(
-                        "ssi",
-                        $estadoExpirada,
+                    $stmtBuscar->bind_param(
+                        "si",
                         $estadoPublicada,
                         $diasExpiracion
                     );
 
-                    $stmtExpirar->execute();
+                    $stmtBuscar->execute();
+                    $resultadoExpirar = $stmtBuscar->get_result();
+
+                    // expirar una por una
+                    while($fila = $resultadoExpirar->fetch_object("noticia")){
+
+                        $fila->estado = self::EXPIRADA;
+
+                        $stmtUpdate = $conn->prepare("
+                            UPDATE noticias
+                            SET estado = ?
+                            WHERE id = ?
+                        ");
+
+                        $stmtUpdate->bind_param(
+                            "si",
+                            $fila->estado,
+                            $fila->id
+                        );
+
+                        $stmtUpdate->execute();
+
+                        // Guardar historial
+
+                        $fila->guardarHistorial(
+                            "EXPIRACION_AUTOMATICA",
+                            self::PUBLICADA,
+                            self::EXPIRADA
+                        );
+                    }
 
                     $sql = "SELECT * FROM noticias";
                     $resultado = $conn->query($sql);

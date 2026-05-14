@@ -1,12 +1,18 @@
 <?php
-
     session_start();
     if(!isset($_SESSION["usuario"])){
-        header("Location: login.php");
+        header("Location: ../pantallas/login.php");
         exit;
     }
     
     require_once "../logica/noticia.php";
+
+        if(
+        !isset($_GET["id"]) ||
+        !isset($_GET["estado"])
+    ){
+        die("Datos incompletos");
+    }
 
     $id = $_GET["id"];
     $estado = $_GET["estado"];
@@ -22,6 +28,9 @@
     }
 
     $noticia = noticia::obtenerPorId($id);
+    if(!$noticia){
+    die("Noticia inexistente");
+    }
     $noticia->cambiarEstado($estado);
 
     header("Location: ../pantallas/index.php");
